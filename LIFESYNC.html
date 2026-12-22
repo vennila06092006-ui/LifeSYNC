@@ -1,0 +1,1822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LifeSync – AI-Powered Personal Action Intelligence System</title>
+
+  <!-- Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- React 18 + ReactDOM + Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Chart.js for Analytics & Dashboard Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // --- LUCIDE ICON HELPER FOR REACT UMD ---
+    function Icon({ name, className = 'w-4 h-4' }) {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!ref.current || !window.lucide) return;
+        const iconDef = window.lucide.icons?.[name];
+        if (!iconDef) return;
+        ref.current.innerHTML = '';
+        const svg = window.lucide.createElement(iconDef);
+        const extra = (className || '').split(/\s+/).filter(Boolean);
+        extra.forEach((cls) => svg.classList.add(cls));
+        ref.current.appendChild(svg);
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    }
+
+    // --- CHART.JS WRAPPER ---
+    function ChartCanvas({ type, data, options, heightClass = 'h-64' }) {
+      const canvasRef = useRef(null);
+      const chartRef = useRef(null);
+
+      useEffect(() => {
+        if (!canvasRef.current || !window.Chart) return;
+        if (chartRef.current) {
+          chartRef.current.destroy();
+        }
+        try {
+          chartRef.current = new window.Chart(canvasRef.current.getContext('2d'), {
+            type,
+            data,
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              ...options,
+            },
+          });
+        } catch (err) {
+          console.error('Chart render error:', err);
+        }
+        return () => {
+          if (chartRef.current) {
+            chartRef.current.destroy();
+            chartRef.current = null;
+          }
+        };
+      }, [type, JSON.stringify(data), JSON.stringify(options)]);
+
+      return (
+        <div className={`relative w-full ${heightClass}`}>
+          <canvas ref={canvasRef} />
+        </div>
+      );
+    }
+
+    // --- INITIAL SAMPLE EMAILS ---
+    const INITIAL_EMAILS = [
+      {
+        id: 'e1',
+        sender: 'Dr. Ramesh Kumar (CSE Dept)',
+        senderEmail: 'ramesh.kumar@university.edu',
+        subject: 'Final Year Project Report & PPT Submission',
+        date: 'Dec 22, 2026 • 09:15 AM',
+        category: 'Commitment',
+        needsReply: false,
+        unread: true,
+        body: `Dear Students,\n\nPlease make sure to send the final project report by Friday, Dec 25, 2026 before 5:00 PM. After completing the report, prepare your PPT slides covering the architecture and results. Finally, submit the complete project bundle on the portal.\n\nNo extensions will be granted for late submissions.\n\nBest regards,\nDr. Ramesh Kumar`,
+        summary: 'Professor requires the final project report by Friday, Dec 25 (5:00 PM), followed by a presentation deck and portal submission.',
+        extractedCommitments: [
+          { action: 'Complete final project report', deadline: '2026-12-25', time: '17:00', priority: 'Critical', confidence: 96, confirmed: false },
+          { action: 'Prepare project PPT slides', deadline: '2026-12-25', time: '18:00', priority: 'High', confidence: 91, confirmed: false },
+        ],
+        hiddenDeadlines: [],
+        dependencies: ['Complete final project report', 'Prepare project PPT slides', 'Submit complete project bundle'],
+        instructions: ['Include architecture & results in PPT', 'No extensions allowed'],
+        followUpDraft: '',
+        replied: false,
+      },
+      {
+        id: 'e2',
+        sender: 'Priya Nair (Engineering Lead)',
+        senderEmail: 'priya.nair@techcorp.io',
+        subject: 'Upcoming Project Review — Prepare Presentation',
+        date: 'Dec 22, 2026 • 10:40 AM',
+        category: 'Hidden Deadline',
+        needsReply: true,
+        unread: true,
+        body: `Hi Alex,\n\nOur quarterly project review is next week. Please prepare your presentation highlighting the API latency benchmarks and demo the new dashboard flow.\n\nLet me know if you need staging access before then.\n\nThanks,\nPriya`,
+        summary: 'Quarterly project review is scheduled for next week. You need to prepare a presentation with API benchmarks and a live demo.',
+        extractedCommitments: [],
+        hiddenDeadlines: [
+          {
+            action: 'Prepare presentation for quarterly project review',
+            phrase: 'next week',
+            suggestedRange: 'Dec 28 – Dec 31, 2026',
+            note: 'Exact date not stated in email. Please confirm your preferred deadline.',
+            confirmed: false,
+          },
+        ],
+        dependencies: [],
+        instructions: ['Highlight API latency benchmarks', 'Demo new dashboard flow'],
+        followUpDraft: `Hi Priya,\n\nThanks for the heads-up about next week's quarterly project review. I'll prepare the API latency benchmarks and the live dashboard demo. Could you confirm the exact day and time for the review?\n\nBest,\nAlex`,
+        replied: false,
+      },
+      {
+        id: 'e3',
+        sender: 'Ananya Sharma (Internship Coordinator)',
+        senderEmail: 'careers@novalabs.in',
+        subject: 'Action Required: Confirm Internship Interview Slot',
+        date: 'Dec 21, 2026 • 04:20 PM',
+        category: 'Needs Reply',
+        needsReply: true,
+        unread: false,
+        body: `Hello Alex,\n\nCongratulations on being shortlisted for the AI Engineering Internship! We are waiting for your reply to confirm your preferred interview slot either on Thursday or Friday afternoon.\n\nPlease also reply with your updated GitHub portfolio link.\n\nRegards,\nAnanya`,
+        summary: 'Shortlisted for AI Engineering Internship. Reply required with preferred interview slot (Thu/Fri afternoon) and GitHub link.',
+        extractedCommitments: [
+          { action: 'Reply to confirm internship interview slot', deadline: '2026-12-23', time: '14:00', priority: 'High', confidence: 94, confirmed: true },
+        ],
+        hiddenDeadlines: [],
+        dependencies: [],
+        instructions: ['Choose Thursday or Friday afternoon', 'Attach GitHub portfolio link'],
+        followUpDraft: `Hi Ananya,\n\nThank you for shortlisting me for the AI Engineering Internship! I would like to confirm the Thursday afternoon slot for the interview. Here is my updated GitHub portfolio: https://github.com/alex-dev\n\nLooking forward to speaking with the team.\n\nBest regards,\nAlex`,
+        replied: false,
+      },
+      {
+        id: 'e4',
+        sender: 'Cloud Systems Lab TA',
+        senderEmail: 'cs-lab@university.edu',
+        subject: 'Lab 6 Docker Deployment Deadline Reminder',
+        date: 'Dec 21, 2026 • 11:05 AM',
+        category: 'Commitment',
+        needsReply: false,
+        unread: false,
+        body: `Hi All,\n\nJust a reminder that Lab 6 (Docker & Flask Deployment) is due on Friday, Dec 25, 2026. Submit your GitHub repo link and deployment screenshots on LMS.\n\nTA Team`,
+        summary: 'Lab 6 Docker & Flask deployment submission is due Friday, Dec 25 (same day as Project Report).',
+        extractedCommitments: [
+          { action: 'Submit Lab 6 Docker deployment on LMS', deadline: '2026-12-25', time: '23:59', priority: 'High', confidence: 97, confirmed: true },
+        ],
+        hiddenDeadlines: [],
+        dependencies: [],
+        instructions: ['Submit GitHub repo link', 'Include deployment screenshots'],
+        followUpDraft: '',
+        replied: false,
+      },
+      {
+        id: 'e5',
+        sender: 'Hackathon Organizing Team',
+        senderEmail: 'info@buildfest.dev',
+        subject: 'BuildFest 2027 – Team Abstract & Mentor Office Hours',
+        date: 'Dec 20, 2026 • 06:00 PM',
+        category: 'Summarized',
+        needsReply: false,
+        unread: false,
+        body: `Hey Builders,\n\nWelcome to BuildFest 2027! Mentor office hours open this week, and we encourage all teams to draft their 1-page problem abstract soon so mentors can review it before the final kickoff.\n\nGood luck!`,
+        summary: 'BuildFest mentor office hours are open. Drafting a 1-page abstract soon is recommended for feedback.',
+        extractedCommitments: [],
+        hiddenDeadlines: [
+          {
+            action: 'Draft 1-page hackathon problem abstract',
+            phrase: 'soon',
+            suggestedRange: 'Within 5–7 days',
+            note: 'Ambiguous deadline ("soon"). Confirm a target date to add to your plan.',
+            confirmed: false,
+          },
+        ],
+        dependencies: [],
+        instructions: ['Book mentor office hours after drafting abstract'],
+        followUpDraft: '',
+        replied: false,
+      },
+    ];
+
+    // --- INITIAL TASKS ---
+    const INITIAL_TASKS = [
+      { id: 't1', title: 'Complete final project report', deadline: '2026-12-25', priority: 'Critical', status: 'In Progress', source: 'Dr. Ramesh Kumar', category: 'Academic', dependsOn: null, estimatedHours: 3.5 },
+      { id: 't2', title: 'Prepare project PPT slides', deadline: '2026-12-25', priority: 'High', status: 'Pending', source: 'Dr. Ramesh Kumar', category: 'Academic', dependsOn: 't1', estimatedHours: 2.0 },
+      { id: 't3', title: 'Submit complete project bundle', deadline: '2026-12-25', priority: 'Critical', status: 'Pending', source: 'Dr. Ramesh Kumar', category: 'Academic', dependsOn: 't2', estimatedHours: 0.5 },
+      { id: 't4', title: 'Submit Lab 6 Docker deployment', deadline: '2026-12-25', priority: 'High', status: 'Pending', source: 'Cloud Systems Lab TA', category: 'Lab', dependsOn: null, estimatedHours: 2.0 },
+      { id: 't5', title: 'Reply to confirm internship interview slot', deadline: '2026-12-23', priority: 'High', status: 'Pending', source: 'Ananya Sharma', category: 'Career', dependsOn: null, estimatedHours: 0.5 },
+      { id: 't6', title: 'Set up Flask API skeleton & SQLite schema', deadline: '2026-12-21', priority: 'Medium', status: 'Completed', source: 'Manual Entry', category: 'Project', dependsOn: null, estimatedHours: 2.5 },
+      { id: 't7', title: 'Review API latency benchmarks draft', deadline: '2026-12-24', priority: 'Medium', status: 'Completed', source: 'Priya Nair', category: 'Work', dependsOn: null, estimatedHours: 1.5 },
+    ];
+
+    const DEPENDENCY_CHAINS = [
+      {
+        id: 'chain1',
+        title: 'Final Year Project Submission Chain',
+        sourceEmail: 'Dr. Ramesh Kumar (CSE Dept)',
+        taskIds: ['t1', 't2', 't3'],
+      },
+    ];
+
+    const WEEKLY_COMPLETION_DATA = [
+      { day: 'Mon', completed: 4, pending: 2 },
+      { day: 'Tue', completed: 5, pending: 1 },
+      { day: 'Wed', completed: 3, pending: 3 },
+      { day: 'Thu', completed: 6, pending: 2 },
+      { day: 'Fri', completed: 4, pending: 4 },
+      { day: 'Sat', completed: 2, pending: 1 },
+      { day: 'Sun', completed: 3, pending: 1 },
+    ];
+
+    const NAV_ITEMS = [
+      { id: 'dashboard', label: 'Main Dashboard', icon: 'LayoutDashboard' },
+      { id: 'inbox', label: 'Connected Inbox', icon: 'Mail' },
+      { id: 'analyzer', label: 'AI Email Analysis', icon: 'Sparkles' },
+      { id: 'tasks', label: 'Smart Tasks', icon: 'CheckSquare' },
+      { id: 'calendar', label: 'Deadline Calendar', icon: 'Calendar' },
+      { id: 'dependencies', label: 'Dependencies', icon: 'GitMerge' },
+      { id: 'actionplan', label: 'AI Action Plan', icon: 'ListChecks' },
+      { id: 'analytics', label: 'Analytics', icon: 'BarChart3' },
+      { id: 'settings', label: 'Settings & Gmail', icon: 'Settings' },
+    ];
+
+    const PRIORITY_STYLES = {
+      Critical: 'bg-rose-100 text-rose-700 border-rose-200',
+      High: 'bg-amber-100 text-amber-700 border-amber-200',
+      Medium: 'bg-blue-100 text-blue-700 border-blue-200',
+      Low: 'bg-slate-100 text-slate-600 border-slate-200',
+    };
+
+    const STATUS_STYLES = {
+      Completed: 'bg-emerald-100 text-emerald-700',
+      'In Progress': 'bg-purple-100 text-purple-700',
+      Pending: 'bg-slate-100 text-slate-600',
+    };
+
+    // --- MODULAR CLIENT-SIDE NLP EMAIL ANALYZER ---
+    function analyzeRawEmail(text) {
+      const lower = text.toLowerCase();
+      const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      const summary =
+        lines.length > 1
+          ? `Email highlights ${lines[0].slice(0, 80)}${lines.length > 2 ? ` and outlines action items regarding "${lines[1].slice(0, 90)}..."` : '.'}`
+          : text.slice(0, 140) + (text.length > 140 ? '...' : '');
+
+      const commitments = [];
+      const hiddenDeadlines = [];
+      const dependencies = [];
+
+      if (lower.includes('by friday') || lower.includes('send the report') || lower.includes('submit')) {
+        commitments.push({
+          action: lower.includes('report') ? 'Send / complete the requested report' : 'Complete requested submission',
+          deadline: '2026-12-25',
+          time: '17:00',
+          priority: lower.includes('urgent') || lower.includes('final') ? 'Critical' : 'High',
+          confidence: 94,
+        });
+      }
+      if (lower.includes('meeting') || lower.includes('interview')) {
+        commitments.push({
+          action: lower.includes('interview') ? 'Confirm and prepare for interview' : 'Attend scheduled meeting',
+          deadline: '2026-12-24',
+          time: '14:00',
+          priority: 'High',
+          confidence: 90,
+        });
+      }
+
+      if ((lower.includes('after') || lower.includes('then') || lower.includes('finally')) && commitments.length >= 1) {
+        dependencies.push(commitments[0].action);
+        if (lower.includes('ppt') || lower.includes('slides')) dependencies.push('Prepare presentation slides');
+        if (lower.includes('submit')) dependencies.push('Submit final deliverable');
+      }
+
+      const ambiguousPhrases = ['next week', 'soon', 'shortly', 'next month', 'end of the week', 'upcoming'];
+      const foundPhrase = ambiguousPhrases.find((p) => lower.includes(p));
+      if (foundPhrase) {
+        hiddenDeadlines.push({
+          action: lower.includes('presentation') ? 'Prepare presentation for upcoming review' : 'Follow up on upcoming responsibility',
+          phrase: foundPhrase,
+          suggestedRange: foundPhrase === 'next week' ? 'Dec 28 – Dec 31, 2026' : 'Next 5–7 days',
+          note: `Detected ambiguous phrase "${foundPhrase}". LifeSync never invents fake dates — please confirm your deadline.`,
+        });
+      }
+
+      const needsReply =
+        lower.includes('let me know') ||
+        lower.includes('reply') ||
+        lower.includes('confirm') ||
+        lower.includes('waiting for') ||
+        lower.includes('?');
+
+      const followUpDraft = needsReply
+        ? `Hi,\n\nThank you for your email. I have noted the requested actions and will follow up with the confirmed details shortly.\n\nBest regards,\nAlex`
+        : '';
+
+      return {
+        summary,
+        extractedCommitments: commitments,
+        hiddenDeadlines,
+        dependencies,
+        instructions: lines.filter((l) => l.length > 20 && l.length < 110).slice(0, 3),
+        needsReply,
+        followUpDraft,
+      };
+    }
+
+    const FLASK_APP_PY = `from flask import Flask, request, jsonify, session
+from flask_cors import CORS
+import os
+
+app = Flask(__name__)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-in-prod")
+CORS(app, supports_credentials=True)
+
+GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok", "scope": GMAIL_READONLY_SCOPE})
+
+@app.route("/api/auth/google", methods=["GET"])
+def auth_google():
+    # Initialize google_auth_oauthlib.flow.Flow with client_secrets.json
+    # and redirect user to Google OAuth 2.0 consent screen.
+    return jsonify({
+        "authUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+        "scope": GMAIL_READONLY_SCOPE
+    })
+
+@app.route("/api/emails/fetch", methods=["GET"])
+def fetch_emails():
+    # Use stored read-only OAuth token in session/SQLite to fetch Gmail messages
+    # via googleapiclient.discovery.build("gmail", "v1", credentials=creds)
+    return jsonify({"emails": [], "synced": True})
+
+@app.route("/api/emails/analyze", methods=["POST"])
+def analyze_email():
+    data = request.get_json() or {}
+    body = data.get("body", "")
+    subject = data.get("subject", "Untitled Email")
+    # Pass prompt + body to Gemini API requesting structured JSON output
+    return jsonify({
+        "summary": f"AI summary for: {subject}",
+        "extractedCommitments": [],
+        "hiddenDeadlines": [],
+        "dependencies": [],
+        "needsReply": "?" in body
+    })
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)`;
+
+    const ENV_EXAMPLE = `GOOGLE_CLIENT_ID=your-oauth-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-oauth-client-secret
+GOOGLE_REDIRECT_URI=http://localhost:5000/api/auth/callback
+GEMINI_API_KEY=your-gemini-api-key
+FLASK_SECRET_KEY=replace-with-random-secret`;
+
+    function App() {
+      const [isAuthenticated, setIsAuthenticated] = useState(true);
+      const [authMode, setAuthMode] = useState('login');
+      const [gmailConnected, setGmailConnected] = useState(false);
+      const [calendarConnected, setCalendarConnected] = useState(false);
+      const [mlAutoPriority, setMlAutoPriority] = useState(true);
+      const [lastSyncedAt, setLastSyncedAt] = useState('Not synced yet');
+
+      const [isLiveMode, setIsLiveMode] = useState(() => {
+        try {
+          return localStorage.getItem('lifesync_live_mode') === 'true';
+        } catch {
+          return false;
+        }
+      });
+      const [backendUrl, setBackendUrl] = useState(() => {
+        try {
+          return localStorage.getItem('lifesync_backend_url') || 'http://localhost:5000';
+        } catch {
+          return 'http://localhost:5000';
+        }
+      });
+
+      const [showOAuthModal, setShowOAuthModal] = useState(false);
+      const [showCustomEmailModal, setShowCustomEmailModal] = useState(false);
+      const [settingsSubTab, setSettingsSubTab] = useState('integrations');
+      const [copiedKey, setCopiedKey] = useState('');
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [sidebarOpen, setSidebarOpen] = useState(false);
+      const [toast, setToast] = useState(null);
+
+      const [customSender, setCustomSender] = useState('');
+      const [customSubject, setCustomSubject] = useState('');
+      const [customDate, setCustomDate] = useState('2026-12-22');
+      const [customBody, setCustomBody] = useState('');
+      const [pendingConfirm, setPendingConfirm] = useState(null);
+      const [confirmHiddenDates, setConfirmHiddenDates] = useState({});
+      const [confirmCheckedCommitments, setConfirmCheckedCommitments] = useState({});
+      const [confirmCheckedHidden, setConfirmCheckedHidden] = useState({});
+
+      const [emails, setEmails] = useState(() => {
+        try {
+          const saved = localStorage.getItem('lifesync_ai_emails');
+          return saved ? JSON.parse(saved) : INITIAL_EMAILS;
+        } catch {
+          return INITIAL_EMAILS;
+        }
+      });
+      const [tasks, setTasks] = useState(() => {
+        try {
+          const saved = localStorage.getItem('lifesync_ai_tasks');
+          return saved ? JSON.parse(saved) : INITIAL_TASKS;
+        } catch {
+          return INITIAL_TASKS;
+        }
+      });
+
+      const [inboxFilter, setInboxFilter] = useState('All');
+      const [inboxSearch, setInboxSearch] = useState('');
+      const [selectedEmailId, setSelectedEmailId] = useState('e1');
+      const [rawEmailText, setRawEmailText] = useState(INITIAL_EMAILS[1].body);
+      const [customAnalysis, setCustomAnalysis] = useState(null);
+      const [hiddenDatePickers, setHiddenDatePickers] = useState({});
+      const [draftEdits, setDraftEdits] = useState({});
+      const [taskSearch, setTaskSearch] = useState('');
+      const [taskStatusFilter, setTaskStatusFilter] = useState('All');
+      const [newTaskTitle, setNewTaskTitle] = useState('');
+      const [newTaskDeadline, setNewTaskDeadline] = useState('2026-12-26');
+      const [newTaskPriority, setNewTaskPriority] = useState('High');
+
+      useEffect(() => {
+        try { localStorage.setItem('lifesync_ai_emails', JSON.stringify(emails)); } catch {}
+      }, [emails]);
+
+      useEffect(() => {
+        try { localStorage.setItem('lifesync_ai_tasks', JSON.stringify(tasks)); } catch {}
+      }, [tasks]);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem('lifesync_live_mode', String(isLiveMode));
+          localStorage.setItem('lifesync_backend_url', backendUrl);
+        } catch {}
+      }, [isLiveMode, backendUrl]);
+
+      const showToast = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(null), 3200);
+      };
+
+      const copyText = (key, text) => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+        } catch {}
+        setCopiedKey(key);
+        showToast('Copied to clipboard!');
+        setTimeout(() => setCopiedKey(''), 2000);
+      };
+
+      const collisions = useMemo(() => {
+        const byDate = {};
+        tasks.filter((t) => t.status !== 'Completed').forEach((t) => {
+          if (!byDate[t.deadline]) byDate[t.deadline] = [];
+          byDate[t.deadline].push(t);
+        });
+        return Object.entries(byDate).filter(([, list]) => list.length >= 2);
+      }, [tasks]);
+
+      const priorityDistribution = useMemo(() => {
+        const counts = { Critical: 0, High: 0, Medium: 0, Low: 0 };
+        tasks.forEach((t) => {
+          if (counts[t.priority] !== undefined) counts[t.priority] += 1;
+        });
+        return Object.entries(counts).map(([name, value]) => ({ name, value }));
+      }, [tasks]);
+
+      const urgentTasksCount = tasks.filter((t) => t.status !== 'Completed' && (t.priority === 'Critical' || t.priority === 'High')).length;
+      const pendingTasksCount = tasks.filter((t) => t.status !== 'Completed').length;
+      const completedTasksCount = tasks.filter((t) => t.status === 'Completed').length;
+      const unansweredCount = emails.filter((e) => e.needsReply && !e.replied).length;
+      const completionRate = tasks.length ? Math.round((completedTasksCount / tasks.length) * 100) : 0;
+
+      const selectedEmail = emails.find((e) => e.id === selectedEmailId) || emails[0];
+
+      const confirmTaskFromEmail = (emailId, action, deadline, priority = 'High', source = 'AI Email Analyzer') => {
+        const newTask = {
+          id: `t${Date.now()}`,
+          title: action,
+          deadline,
+          priority,
+          status: 'Pending',
+          source,
+          category: 'Email Action',
+          dependsOn: null,
+          estimatedHours: 1.5,
+        };
+        setTasks((prev) => [newTask, ...prev]);
+        if (emailId) {
+          setEmails((prev) =>
+            prev.map((e) => {
+              if (e.id !== emailId) return e;
+              return {
+                ...e,
+                extractedCommitments: e.extractedCommitments.map((c) => (c.action === action ? { ...c, confirmed: true } : c)),
+                hiddenDeadlines: e.hiddenDeadlines.map((h) => (h.action === action ? { ...h, confirmed: true } : h)),
+              };
+            })
+          );
+        }
+        showToast(`Confirmed & added "${action}" (Due: ${deadline})`);
+      };
+
+      const approveFollowUpReply = (emailId) => {
+        setEmails((prev) => prev.map((e) => (e.id === emailId ? { ...e, replied: true } : e)));
+        showToast('Follow-up draft approved & marked as sent (no auto-send).');
+      };
+
+      const cycleTaskStatus = (id) => {
+        const order = ['Pending', 'In Progress', 'Completed'];
+        setTasks((prev) =>
+          prev.map((t) => {
+            if (t.id !== id) return t;
+            const next = order[(order.indexOf(t.status) + 1) % order.length];
+            return { ...t, status: next };
+          })
+        );
+      };
+
+      const deleteTask = (id) => {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+        showToast('Task removed.');
+      };
+
+      const applyCollisionReschedule = () => {
+        setTasks((prev) =>
+          prev.map((t) => {
+            if (t.id === 't1') return { ...t, deadline: '2026-12-24' };
+            if (t.id === 't4') return { ...t, deadline: '2026-12-26' };
+            return t;
+          })
+        );
+        showToast('Suggested reschedule applied! Dec 25 deadline collision resolved.');
+      };
+
+      const resetDemoData = () => {
+        setEmails(INITIAL_EMAILS);
+        setTasks(INITIAL_TASKS);
+        setCustomAnalysis(null);
+        try {
+          localStorage.removeItem('lifesync_ai_emails');
+          localStorage.removeItem('lifesync_ai_tasks');
+        } catch {}
+        showToast('Demo data reset to defaults.');
+      };
+
+      const handleSyncNow = async () => {
+        if (isLiveMode && backendUrl) {
+          try {
+            const res = await fetch(`${backendUrl.replace(/\/$/, '')}/api/emails/fetch`);
+            if (res.ok) {
+              setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+              showToast('Synced with Gmail via Flask backend!');
+              return;
+            }
+          } catch {
+            showToast('Flask backend unreachable — using cached inbox.');
+            return;
+          }
+        }
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        showToast('Demo inbox refreshed.');
+      };
+
+      const handleRunCustomEmailAnalysis = async (e) => {
+        e.preventDefault();
+        if (!customBody.trim() || !customSubject.trim()) {
+          showToast('Please enter at least a subject and email body.');
+          return;
+        }
+        let analysis = analyzeRawEmail(customBody);
+        if (isLiveMode && backendUrl) {
+          try {
+            const res = await fetch(`${backendUrl.replace(/\/$/, '')}/api/emails/analyze`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                sender: customSender || 'Unknown Sender',
+                subject: customSubject,
+                date: customDate,
+                body: customBody,
+              }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              analysis = { ...analysis, ...data };
+              showToast('Analyzed via Live Flask Backend!');
+            }
+          } catch {
+            showToast('Backend unreachable — used local AI/NLP analyzer.');
+          }
+        }
+
+        const newEmailObj = {
+          id: `custom-${Date.now()}`,
+          sender: customSender.trim() || 'Custom Email Sender',
+          senderEmail: customSender.includes('@') ? customSender.trim() : 'custom@email.local',
+          subject: customSubject.trim(),
+          date: `${customDate} • Custom Entry`,
+          category:
+            analysis.hiddenDeadlines.length > 0
+              ? 'Hidden Deadline'
+              : analysis.extractedCommitments.length > 0
+              ? 'Commitment'
+              : analysis.needsReply
+              ? 'Needs Reply'
+              : 'Summarized',
+          needsReply: analysis.needsReply,
+          unread: true,
+          isCustom: true,
+          body: customBody.trim(),
+          summary: analysis.summary,
+          extractedCommitments: analysis.extractedCommitments.map((c) => ({ ...c, confirmed: false })),
+          hiddenDeadlines: analysis.hiddenDeadlines.map((h) => ({ ...h, confirmed: false })),
+          dependencies: analysis.dependencies || [],
+          instructions: analysis.instructions || [],
+          followUpDraft: analysis.followUpDraft || '',
+          replied: false,
+        };
+
+        const existingDates = new Set(tasks.filter((t) => t.status !== 'Completed').map((t) => t.deadline));
+        const collisionsFound = analysis.extractedCommitments
+          .filter((c) => existingDates.has(c.deadline))
+          .map((c) => c.deadline);
+
+        const initCommChecks = {};
+        newEmailObj.extractedCommitments.forEach((_, idx) => { initCommChecks[idx] = true; });
+        const initHidChecks = {};
+        newEmailObj.hiddenDeadlines.forEach((_, idx) => { initHidChecks[idx] = true; });
+
+        setConfirmCheckedCommitments(initCommChecks);
+        setConfirmCheckedHidden(initHidChecks);
+        setConfirmHiddenDates({});
+        setShowCustomEmailModal(false);
+        setPendingConfirm({
+          email: newEmailObj,
+          collisionsFound: [...new Set(collisionsFound)],
+        });
+      };
+
+      const handleConfirmCustomEmail = (saveTasks) => {
+        if (!pendingConfirm) return;
+        const { email } = pendingConfirm;
+
+        setEmails((prev) => [email, ...prev]);
+        setSelectedEmailId(email.id);
+        setRawEmailText(email.body);
+        setCustomAnalysis(null);
+
+        const tasksToAdd = [];
+        if (saveTasks) {
+          email.extractedCommitments.forEach((c, idx) => {
+            if (!confirmCheckedCommitments[idx]) return;
+            tasksToAdd.push({
+              id: `t-c-${Date.now()}-${idx}`,
+              title: c.action,
+              deadline: c.deadline,
+              priority: c.priority || 'High',
+              status: 'Pending',
+              source: email.sender,
+              category: 'Custom Email',
+              dependsOn: idx > 0 ? `t-c-${Date.now()}-${idx - 1}` : null,
+              estimatedHours: 1.5,
+            });
+          });
+          email.hiddenDeadlines.forEach((h, idx) => {
+            if (!confirmCheckedHidden[idx]) return;
+            const chosenDate = confirmHiddenDates[idx] || '2026-12-29';
+            tasksToAdd.push({
+              id: `t-h-${Date.now()}-${idx}`,
+              title: h.action,
+              deadline: chosenDate,
+              priority: 'High',
+              status: 'Pending',
+              source: email.sender,
+              category: 'Hidden Deadline',
+              dependsOn: null,
+              estimatedHours: 1.5,
+            });
+          });
+        }
+
+        if (tasksToAdd.length > 0) {
+          setTasks((prev) => [...tasksToAdd, ...prev]);
+        }
+
+        setPendingConfirm(null);
+        setCustomSender('');
+        setCustomSubject('');
+        setCustomBody('');
+        setActiveTab('analyzer');
+        showToast(`Added email & ${tasksToAdd.length} confirmed task(s) to LifeSync!`);
+      };
+
+      // --- PAGE 1: LOGIN & REGISTRATION ---
+      if (!isAuthenticated) {
+        return (
+          <div className="min-h-screen bg-slate-50 flex">
+            <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-blue-700 via-indigo-700 to-purple-800 text-white p-12 flex-col justify-between relative overflow-hidden">
+              <div className="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-white/10 blur-3xl" />
+              <div className="flex items-center gap-3 relative z-10">
+                <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center border border-white/25">
+                  <Icon name="Zap" className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-bold tracking-tight">LifeSync</h1>
+                  <p className="text-xs text-blue-200">AI-Powered Personal Action Intelligence</p>
+                </div>
+              </div>
+              <div className="relative z-10 max-w-md space-y-5">
+                <h2 className="text-4xl font-bold leading-tight">Turn incoming emails into clear, conflict-free action plans.</h2>
+                <p className="text-blue-100 text-sm leading-relaxed">
+                  Automatically detect explicit commitments, hidden deadlines, task dependencies, and unanswered follow-ups — with manual confirmation before anything hits your calendar.
+                </p>
+                <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
+                  <div className="bg-white/10 backdrop-blur rounded-xl p-3 border border-white/15">✓ Smart Commitment Detector</div>
+                  <div className="bg-white/10 backdrop-blur rounded-xl p-3 border border-white/15">✓ Hidden Deadline Alerts</div>
+                  <div className="bg-white/10 backdrop-blur rounded-xl p-3 border border-white/15">✓ Dependency Mapping</div>
+                  <div className="bg-white/10 backdrop-blur rounded-xl p-3 border border-white/15">✓ Collision Auto-Reschedule</div>
+                </div>
+              </div>
+              <p className="text-xs text-blue-200/80 relative z-10">College Project Demonstration • Privacy-First OAuth 2.0 Design</p>
+            </div>
+
+            <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
+              <div className="w-full max-w-md bg-white rounded-2xl shadow-xl shadow-slate-200/70 border border-slate-200 p-8 space-y-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+                  <p className="text-sm text-slate-500 mt-1">Sign in to access your AI Action Intelligence dashboard.</p>
+                </div>
+                <div className="space-y-3">
+                  <input type="email" defaultValue="alex@university.edu" placeholder="Email address" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <input type="password" defaultValue="••••••••" placeholder="Password" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <button onClick={() => setIsAuthenticated(true)} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:opacity-95 text-white font-semibold text-sm shadow-md transition">
+                    {authMode === 'login' ? 'Sign In' : 'Register'}
+                  </button>
+                </div>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="flex-shrink mx-3 text-xs text-slate-400">or connect safely</span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
+
+                <div className="space-y-2.5">
+                  <button
+                    onClick={() => {
+                      setGmailConnected(true);
+                      setCalendarConnected(true);
+                      setIsLiveMode(true);
+                      setIsAuthenticated(true);
+                      showToast('OAuth 2.0 Read-Only Gmail access granted.');
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium text-sm flex items-center justify-center gap-2 transition"
+                  >
+                    <Icon name="Mail" className="w-4 h-4 text-blue-600" /> Sign in with Google (OAuth 2.0)
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsAuthenticated(true);
+                      showToast('Loaded Demo Account with sample emails.');
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium text-sm flex items-center justify-center gap-2 transition"
+                  >
+                    <Icon name="UserCheck" className="w-4 h-4" /> Try Demo Account (No Gmail Required)
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-[11px] text-blue-800 flex items-start gap-2">
+                  <Icon name="ShieldCheck" className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                  <span>Privacy First: LifeSync requests read-only authorization and never sends emails or invents dates without your manual approval.</span>
+                </div>
+
+                <p className="text-center text-xs text-slate-500">
+                  {authMode === 'login' ? "Don't have an account?" : 'Already have an account?'}{' '}
+                  <button onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')} className="text-blue-600 font-semibold hover:underline">
+                    {authMode === 'login' ? 'Register' : 'Sign in'}
+                  </button>
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // --- PAGE 2: MAIN DASHBOARD ---
+      const renderDashboard = () => (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Good afternoon, Alex 👋</h1>
+              <p className="text-sm text-slate-500">AI-powered action briefing for Tuesday, Dec 22, 2026.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => setShowCustomEmailModal(true)} className="px-4 py-2.5 rounded-xl bg-white border border-blue-200 hover:bg-blue-50 text-blue-700 text-sm font-semibold flex items-center gap-2 shadow-sm transition">
+                <Icon name="Plus" className="w-4 h-4" /> Analyze Custom Email
+              </button>
+              <button onClick={() => setActiveTab('analyzer')} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:opacity-95 text-white text-sm font-semibold flex items-center gap-2 shadow-sm">
+                <Icon name="Sparkles" className="w-4 h-4" /> AI Email Analysis
+              </button>
+            </div>
+          </div>
+
+          {collisions.length > 0 && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Icon name="AlertTriangle" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-semibold text-amber-900">
+                    Deadline Collision Detected on {collisions[0][0]} ({collisions[0][1].length} overlapping tasks)
+                  </p>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Tasks colliding: {collisions[0][1].map((t) => t.title).slice(0, 3).join(' • ')}
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setActiveTab('actionplan')} className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition">
+                Review & Reschedule
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Urgent Tasks</p>
+              <p className="text-3xl font-bold text-rose-600 mt-1">{urgentTasksCount}</p>
+              <p className="text-xs text-slate-500 mt-1">Critical & High priority</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Upcoming Deadlines</p>
+              <p className="text-3xl font-bold text-blue-600 mt-1">{pendingTasksCount}</p>
+              <p className="text-xs text-slate-500 mt-1">{collisions.length} date collision(s)</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Unanswered Emails</p>
+              <p className="text-3xl font-bold text-purple-600 mt-1">{unansweredCount}</p>
+              <p className="text-xs text-slate-500 mt-1">Follow-up drafts ready</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Completion Rate</p>
+              <p className="text-3xl font-bold text-emerald-600 mt-1">{completionRate}%</p>
+              <div className="w-full h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
+                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${completionRate}%` }} />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm lg:col-span-2">
+              <h2 className="text-base font-semibold text-slate-900 mb-4">Weekly Task Productivity</h2>
+              <ChartCanvas
+                type="bar"
+                heightClass="h-64"
+                data={{
+                  labels: WEEKLY_COMPLETION_DATA.map((d) => d.day),
+                  datasets: [
+                    { label: 'Completed', data: WEEKLY_COMPLETION_DATA.map((d) => d.completed), backgroundColor: '#2563EB', borderRadius: 6 },
+                    { label: 'Pending', data: WEEKLY_COMPLETION_DATA.map((d) => d.pending), backgroundColor: '#A855F7', borderRadius: 6 },
+                  ],
+                }}
+              />
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-base font-semibold text-slate-900">Today's AI Action Plan</h2>
+                  <button onClick={() => setActiveTab('actionplan')} className="text-xs text-blue-600 font-medium hover:underline">Full plan</button>
+                </div>
+                <div className="space-y-3">
+                  {tasks.filter((t) => t.status !== 'Completed').slice(0, 4).map((t) => (
+                    <div key={t.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">{t.title}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Due {t.deadline} • {t.estimatedHours}h</p>
+                      </div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold shrink-0 ${PRIORITY_STYLES[t.priority]}`}>{t.priority}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button onClick={() => setActiveTab('inbox')} className="mt-4 w-full py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">
+                Inspect {emails.length} Connected Emails
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+
+      // --- PAGE 3: CONNECTED EMAIL INBOX ---
+      const renderInbox = () => {
+        const filtered = emails.filter((e) => {
+          const matchFilter = inboxFilter === 'All' || e.category === inboxFilter;
+          const matchSearch = e.subject.toLowerCase().includes(inboxSearch.toLowerCase()) || e.sender.toLowerCase().includes(inboxSearch.toLowerCase());
+          return matchFilter && matchSearch;
+        });
+
+        return (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900">Connected Email Inbox</h1>
+                <p className="text-sm text-slate-500">Click any email to inspect its AI summary, commitments, and follow-up drafts.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={() => setShowCustomEmailModal(true)} className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                  <Icon name="Plus" className="w-3.5 h-3.5" /> Analyze Custom Email
+                </button>
+                <button onClick={() => setShowOAuthModal(true)} className={`text-xs px-3 py-2 rounded-xl font-medium border flex items-center gap-1.5 ${gmailConnected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                  <Icon name="Mail" className="w-3.5 h-3.5" /> {gmailConnected ? 'Gmail OAuth Connected' : 'Connect Gmail'}
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col md:flex-row gap-3">
+              <div className="relative flex-1">
+                <Icon name="Search" className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input value={inboxSearch} onChange={(e) => setInboxSearch(e.target.value)} placeholder="Search emails by sender or subject..." className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['All', 'Commitment', 'Hidden Deadline', 'Needs Reply', 'Summarized'].map((f) => (
+                  <button key={f} onClick={() => setInboxFilter(f)} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${inboxFilter === f ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{f}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden shadow-sm">
+              {filtered.map((e) => (
+                <button
+                  key={e.id}
+                  onClick={() => {
+                    setSelectedEmailId(e.id);
+                    setRawEmailText(e.body);
+                    setCustomAnalysis(null);
+                    setActiveTab('analyzer');
+                  }}
+                  className="w-full text-left p-4 hover:bg-blue-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      {e.unread && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                      <span className="text-sm font-semibold text-slate-900 truncate">{e.sender}</span>
+                      {e.isCustom && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-bold shrink-0">Custom</span>}
+                      <span className="text-[11px] text-slate-400 hidden sm:inline">• {e.date}</span>
+                    </div>
+                    <p className="text-sm font-medium text-slate-800 mt-0.5 truncate">{e.subject}</p>
+                    <p className="text-xs text-slate-500 truncate mt-0.5">{e.summary}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${e.category === 'Commitment' ? 'bg-blue-100 text-blue-700' : e.category === 'Hidden Deadline' ? 'bg-purple-100 text-purple-700' : e.category === 'Needs Reply' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {e.category}
+                    </span>
+                    <Icon name="ChevronRight" className="w-4 h-4 text-slate-400" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      // --- PAGE 4: AI EMAIL ANALYSIS ---
+      const renderAnalyzer = () => {
+        const activeData = customAnalysis || selectedEmail;
+        const isCustom = Boolean(customAnalysis);
+
+        return (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900">AI Email Analysis</h1>
+                <p className="text-sm text-slate-500">Summarize emails, detect commitments, flag hidden deadlines, and draft follow-ups.</p>
+              </div>
+              <button onClick={() => setShowCustomEmailModal(true)} className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm self-start sm:self-auto">
+                <Icon name="Plus" className="w-4 h-4" /> Analyze Custom Email
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-600 uppercase">Select Email</label>
+                  <select
+                    value={selectedEmailId}
+                    onChange={(e) => {
+                      const found = emails.find((x) => x.id === e.target.value);
+                      if (found) {
+                        setSelectedEmailId(found.id);
+                        setRawEmailText(found.body);
+                        setCustomAnalysis(null);
+                      }
+                    }}
+                    className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 max-w-[240px]"
+                  >
+                    {emails.map((e) => <option key={e.id} value={e.id}>{e.subject}</option>)}
+                  </select>
+                </div>
+                <textarea
+                  value={rawEmailText}
+                  onChange={(e) => setRawEmailText(e.target.value)}
+                  rows={10}
+                  className="w-full p-3.5 rounded-xl border border-slate-200 text-sm text-slate-700 bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Paste any raw email text here to run the AI NLP extractor..."
+                />
+                <button
+                  onClick={() => {
+                    setCustomAnalysis(analyzeRawEmail(rawEmailText));
+                    showToast('AI NLP extraction completed!');
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:opacity-95 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                >
+                  <Icon name="Sparkles" className="w-4 h-4" /> Analyze with AI
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
+                    <Icon name="FileText" className="w-4 h-4 text-blue-600" /> AI Email Summarizer
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{activeData.summary}</p>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Icon name="CheckCircle2" className="w-4 h-4 text-emerald-600" /> Smart Commitment Detector
+                  </h3>
+                  {activeData.extractedCommitments?.length === 0 ? (
+                    <p className="text-xs text-slate-400">No explicit dated commitments detected in this email.</p>
+                  ) : (
+                    activeData.extractedCommitments.map((c, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900">{c.action}</p>
+                          <p className="text-[11px] text-slate-500">Detected Deadline: <span className="font-medium text-blue-700">{c.deadline}</span> • ML Priority: {c.priority} ({c.confidence}%)</p>
+                        </div>
+                        {c.confirmed ? (
+                          <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg shrink-0">Added ✓</span>
+                        ) : (
+                          <button
+                            onClick={() => confirmTaskFromEmail(isCustom ? null : selectedEmail.id, c.action, c.deadline, c.priority, isCustom ? 'Pasted Email' : selectedEmail.sender)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold shrink-0"
+                          >
+                            Confirm & Add
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="bg-white rounded-xl border border-purple-200 p-5 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-purple-900 flex items-center gap-2">
+                    <Icon name="CalendarClock" className="w-4 h-4 text-purple-600" /> Hidden Deadline Detector
+                  </h3>
+                  {activeData.hiddenDeadlines?.length === 0 ? (
+                    <p className="text-xs text-slate-400">No ambiguous or indirect deadlines detected.</p>
+                  ) : (
+                    activeData.hiddenDeadlines.map((h, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-purple-50 border border-purple-100 space-y-2">
+                        <p className="text-xs font-semibold text-purple-950">{h.action}</p>
+                        <p className="text-[11px] text-purple-700">Ambiguous phrase: <span className="font-semibold">"{h.phrase}"</span> ({h.suggestedRange}) — {h.note}</p>
+                        {h.confirmed ? (
+                          <span className="inline-block text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg">Confirmed ✓</span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="date"
+                              value={hiddenDatePickers[idx] || '2026-12-29'}
+                              onChange={(e) => setHiddenDatePickers((p) => ({ ...p, [idx]: e.target.value }))}
+                              className="text-xs border border-purple-200 rounded-lg px-2 py-1 bg-white"
+                            />
+                            <button
+                              onClick={() => confirmTaskFromEmail(isCustom ? null : selectedEmail.id, h.action, hiddenDatePickers[idx] || '2026-12-29', 'High', isCustom ? 'Pasted Email' : selectedEmail.sender)}
+                              className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-semibold"
+                            >
+                              Confirm Deadline
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {activeData.dependencies?.length > 1 && (
+                  <div className="bg-white rounded-xl border border-indigo-200 p-5 shadow-sm space-y-2">
+                    <h3 className="text-sm font-bold text-indigo-900 flex items-center gap-2">
+                      <Icon name="GitMerge" className="w-4 h-4 text-indigo-600" /> Detected Dependency Sequence
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {activeData.dependencies.map((step, i) => (
+                        <React.Fragment key={i}>
+                          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-100 font-medium">{step}</span>
+                          {i < activeData.dependencies.length - 1 && <Icon name="ArrowRight" className="w-3.5 h-3.5 text-indigo-400" />}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeData.needsReply && (
+                  <div className="bg-white rounded-xl border border-amber-200 p-5 shadow-sm space-y-3">
+                    <h3 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+                      <Icon name="MessageSquareReply" className="w-4 h-4 text-amber-600" /> Smart Follow-up Draft (Approval Required)
+                    </h3>
+                    <textarea
+                      rows={4}
+                      value={draftEdits[selectedEmail.id] ?? activeData.followUpDraft}
+                      onChange={(e) => setDraftEdits((p) => ({ ...p, [selectedEmail.id]: e.target.value }))}
+                      className="w-full p-2.5 rounded-lg border border-amber-200 bg-amber-50/40 text-xs text-slate-700"
+                    />
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-slate-500">Never auto-sent without your approval.</span>
+                      <button
+                        onClick={() => approveFollowUpReply(selectedEmail.id)}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1.5"
+                      >
+                        <Icon name="Send" className="w-3 h-3" /> {selectedEmail.replied ? 'Approved & Sent ✓' : 'Approve & Send Reply'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // --- PAGE 5: SMART TASK MANAGEMENT ---
+      const renderTasks = () => {
+        const filtered = tasks.filter((t) => {
+          const matchS = t.title.toLowerCase().includes(taskSearch.toLowerCase());
+          const matchF = taskStatusFilter === 'All' || t.status === taskStatusFilter;
+          return matchS && matchF;
+        });
+
+        return (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Smart Task Management</h1>
+              <p className="text-sm text-slate-500">Manage confirmed commitments with ML-assisted priority classification.</p>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newTaskTitle.trim()) return;
+                setTasks((prev) => [{
+                  id: `t${Date.now()}`,
+                  title: newTaskTitle.trim(),
+                  deadline: newTaskDeadline,
+                  priority: newTaskPriority,
+                  status: 'Pending',
+                  source: 'Manual Entry',
+                  category: 'General',
+                  dependsOn: null,
+                  estimatedHours: 1.5,
+                }, ...prev]);
+                setNewTaskTitle('');
+                showToast('Task added!');
+              }}
+              className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col md:flex-row gap-3 shadow-sm"
+            >
+              <input value={newTaskTitle} onChange={(e) => setNewTaskTitle(e.target.value)} placeholder="Add a new task..." className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input type="date" value={newTaskDeadline} onChange={(e) => setNewTaskDeadline(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+              <select value={newTaskPriority} onChange={(e) => setNewTaskPriority(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white">
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5">
+                <Icon name="Plus" className="w-4 h-4" /> Add Task
+              </button>
+            </form>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input value={taskSearch} onChange={(e) => setTaskSearch(e.target.value)} placeholder="Filter tasks..." className="flex-1 bg-white px-3.5 py-2 rounded-lg border border-slate-200 text-sm" />
+              <div className="flex flex-wrap gap-2">
+                {['All', 'Pending', 'In Progress', 'Completed'].map((s) => (
+                  <button key={s} onClick={() => setTaskStatusFilter(s)} className={`px-3 py-1.5 rounded-lg text-xs font-medium ${taskStatusFilter === s ? 'bg-purple-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{s}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-sm">
+              {filtered.map((t) => (
+                <div key={t.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <button onClick={() => cycleTaskStatus(t.id)} className="mt-0.5 text-blue-600" title="Click to cycle status">
+                      {t.status === 'Completed' ? <Icon name="CheckCircle2" className="w-5 h-5 text-emerald-600" /> : <Icon name="Circle" className="w-5 h-5" />}
+                    </button>
+                    <div>
+                      <p className={`text-sm font-semibold ${t.status === 'Completed' ? 'line-through text-slate-400' : 'text-slate-900'}`}>{t.title}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Due: <span className="font-medium text-slate-700">{t.deadline}</span> • Source: {t.source}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 self-end sm:self-center">
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${STATUS_STYLES[t.status]}`}>{t.status}</span>
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-full border font-semibold ${PRIORITY_STYLES[t.priority]}`}>{t.priority}</span>
+                    <button onClick={() => deleteTask(t.id)} className="p-1.5 text-slate-400 hover:text-rose-600"><Icon name="Trash2" className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      // --- PAGE 6: DEADLINE CALENDAR ---
+      const renderCalendar = () => {
+        const days = Array.from({ length: 31 }, (_, i) => i + 1);
+        return (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Deadline Calendar — December 2026</h1>
+              <p className="text-sm text-slate-500">Overloaded/colliding dates are automatically highlighted in rose.</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm overflow-x-auto">
+              <div className="min-w-[640px]">
+                <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-500 mb-2">
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d}>{d}</div>)}
+                </div>
+                <div className="grid grid-cols-7 gap-2">
+                  {days.map((day) => {
+                    const dateStr = `2026-12-${String(day).padStart(2, '0')}`;
+                    const dayTasks = tasks.filter((t) => t.deadline === dateStr);
+                    const isCollision = dayTasks.filter((t) => t.status !== 'Completed').length >= 2;
+                    return (
+                      <div key={day} className={`min-h-[82px] p-1.5 rounded-xl border text-left ${isCollision ? 'bg-rose-50 border-rose-300' : day === 22 ? 'bg-blue-50 border-blue-300' : 'bg-slate-50/40 border-slate-200'}`}>
+                        <div className="flex justify-between items-center mb-1">
+                          <span className={`text-[11px] font-bold ${isCollision ? 'text-rose-700' : 'text-slate-700'}`}>{day}</span>
+                          {isCollision && <Icon name="AlertTriangle" className="w-3 h-3 text-rose-600" />}
+                        </div>
+                        <div className="space-y-1">
+                          {dayTasks.slice(0, 2).map((t) => (
+                            <div key={t.id} className={`text-[10px] px-1.5 py-0.5 rounded truncate font-medium ${t.status === 'Completed' ? 'bg-emerald-100 text-emerald-700 line-through' : 'bg-white border border-slate-200 text-slate-700'}`}>
+                              {t.title}
+                            </div>
+                          ))}
+                          {dayTasks.length > 2 && <div className="text-[9px] text-rose-700 font-bold">+{dayTasks.length - 2} more</div>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // --- PAGE 7: DEPENDENCY VISUALIZATION ---
+      const renderDependencies = () => (
+        <div className="space-y-5">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Dependency Visualization</h1>
+            <p className="text-sm text-slate-500">Sequential task chains automatically detected from your emails.</p>
+          </div>
+          {DEPENDENCY_CHAINS.map((chain) => {
+            const chainTasks = chain.taskIds.map((id) => tasks.find((t) => t.id === id)).filter(Boolean);
+            return (
+              <div key={chain.id} className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-5">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">{chain.title}</h2>
+                  <p className="text-xs text-slate-500">Extracted from email: {chain.sourceEmail}</p>
+                </div>
+                <div className="flex flex-col md:flex-row items-stretch md:items-center gap-4">
+                  {chainTasks.map((task, idx) => (
+                    <React.Fragment key={task.id}>
+                      <div className="flex-1 p-4 rounded-xl border-2 border-indigo-100 bg-indigo-50/40 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-indigo-700">Step {idx + 1}</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${STATUS_STYLES[task.status]}`}>{task.status}</span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900">{task.title}</p>
+                        <p className="text-xs text-slate-500">Due: {task.deadline} • {task.estimatedHours}h</p>
+                        <button onClick={() => cycleTaskStatus(task.id)} className="text-xs text-blue-600 font-semibold hover:underline">
+                          Advance status →
+                        </button>
+                      </div>
+                      {idx < chainTasks.length - 1 && <Icon name="ArrowRight" className="w-6 h-6 text-indigo-400 self-center rotate-90 md:rotate-0 shrink-0" />}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+
+      // --- PAGE 8: AI ACTION PLAN ---
+      const renderActionPlan = () => {
+        const orderedTasks = [...tasks]
+          .filter((t) => t.status !== 'Completed')
+          .sort((a, b) => a.deadline.localeCompare(b.deadline));
+
+        return (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">AI Action Plan & Collision Resolver</h1>
+              <p className="text-sm text-slate-500">Resolve overlapping deadlines and follow your optimized daily execution plan.</p>
+            </div>
+
+            {collisions.length > 0 ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-amber-900 flex items-center gap-2"><Icon name="AlertTriangle" className="w-5 h-5 text-amber-600" /> Collision Detected on {collisions[0][0]}</h3>
+                  <p className="text-xs text-amber-800 mt-1">
+                    Suggested AI Reschedule: Move "Complete final project report" to <strong>Dec 24</strong> and "Lab 6 Docker deployment" to <strong>Dec 26</strong> to balance workload.
+                  </p>
+                </div>
+                <button onClick={applyCollisionReschedule} className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0">
+                  Apply Suggested Reschedule
+                </button>
+              </div>
+            ) : (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-sm text-emerald-800 font-medium">
+                <Icon name="CheckCircle2" className="w-5 h-5 text-emerald-600" /> No deadline collisions! Your schedule is balanced.
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Prioritized Execution Queue</h3>
+              {orderedTasks.map((t, i) => (
+                <div key={t.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{t.title}</p>
+                      <p className="text-xs text-slate-500">Due {t.deadline} • Est. {t.estimatedHours}h • Source: {t.source}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 self-end sm:self-center">
+                    <span className={`text-[10px] px-2.5 py-0.5 rounded-full border font-semibold ${PRIORITY_STYLES[t.priority]}`}>{t.priority}</span>
+                    <button onClick={() => cycleTaskStatus(t.id)} className="px-3 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700">
+                      {t.status}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      // --- PAGE 9: PRODUCTIVITY ANALYTICS ---
+      const renderAnalytics = () => (
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Productivity Analytics</h1>
+            <p className="text-sm text-slate-500">Completion trends, priority distribution, and workload balance.</p>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 mb-4">Weekly Completion Trend</h3>
+              <ChartCanvas
+                type="line"
+                heightClass="h-64"
+                data={{
+                  labels: WEEKLY_COMPLETION_DATA.map((d) => d.day),
+                  datasets: [
+                    { label: 'Completed', data: WEEKLY_COMPLETION_DATA.map((d) => d.completed), borderColor: '#2563EB', backgroundColor: '#2563EB', tension: 0.3 },
+                    { label: 'Pending', data: WEEKLY_COMPLETION_DATA.map((d) => d.pending), borderColor: '#A855F7', backgroundColor: '#A855F7', tension: 0.3 },
+                  ],
+                }}
+              />
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 mb-4">Task Priority Distribution</h3>
+              <ChartCanvas
+                type="doughnut"
+                heightClass="h-64"
+                data={{
+                  labels: priorityDistribution.map((p) => p.name),
+                  datasets: [
+                    {
+                      data: priorityDistribution.map((p) => p.value),
+                      backgroundColor: ['#E11D48', '#D97706', '#2563EB', '#64748B'],
+                      borderWidth: 2,
+                    },
+                  ],
+                }}
+                options={{ cutout: '62%' }}
+              />
+            </div>
+          </div>
+        </div>
+      );
+
+      // --- PAGE 10: SETTINGS & EMAIL INTEGRATION ---
+      const renderSettings = () => (
+        <div className="max-w-3xl space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Settings & Email Integration</h1>
+              <p className="text-sm text-slate-500">Manage OAuth 2.0 permissions, Live/Demo mode, and Flask backend setup.</p>
+            </div>
+            <div className="flex p-1 rounded-xl bg-slate-200/70 self-start">
+              <button onClick={() => setSettingsSubTab('integrations')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${settingsSubTab === 'integrations' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>Integrations</button>
+              <button onClick={() => setSettingsSubTab('backend')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${settingsSubTab === 'backend' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                <Icon name="Code2" className="w-3.5 h-3.5" /> Backend Code
+              </button>
+            </div>
+          </div>
+
+          {settingsSubTab === 'integrations' ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Application Mode</p>
+                  <p className="text-xs text-slate-500">Toggle between Demo Mode (local NLP) and Live Mode (My Gmail + Flask API).</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setIsLiveMode(!isLiveMode);
+                    showToast(!isLiveMode ? 'Switched to Live Mode (My Gmail).' : 'Switched to Demo Mode.');
+                  }}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${isLiveMode ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-700'}`}
+                >
+                  {isLiveMode ? 'Live Mode (My Gmail)' : 'Demo Mode'}
+                </button>
+              </div>
+
+              <div className="space-y-1.5 pb-4 border-b border-slate-100">
+                <label className="text-sm font-bold text-slate-900">Backend API URL</label>
+                <p className="text-xs text-slate-500">Point LifeSync to your running Python Flask server.</p>
+                <input
+                  type="text"
+                  value={backendUrl}
+                  onChange={(e) => setBackendUrl(e.target.value)}
+                  className="w-full mt-1 px-3.5 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="http://localhost:5000"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Gmail API (OAuth 2.0 Read-Only)</p>
+                  <p className="text-xs text-slate-500">Scope: <code className="bg-slate-100 px-1 rounded text-[11px]">gmail.readonly</code> • Last synced: {lastSyncedAt}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={handleSyncNow} className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1">
+                    <Icon name="RefreshCw" className="w-3.5 h-3.5" /> Sync Now
+                  </button>
+                  <button onClick={() => setShowOAuthModal(true)} className={`px-4 py-2 rounded-lg text-xs font-semibold ${gmailConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-600 text-white'}`}>
+                    {gmailConnected ? 'Connected' : 'Setup OAuth'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Google Calendar API Sync</p>
+                  <p className="text-xs text-slate-500">Only creates events after your manual confirmation.</p>
+                </div>
+                <button onClick={() => { setCalendarConnected(!calendarConnected); showToast(calendarConnected ? 'Calendar sync paused.' : 'Calendar sync enabled.'); }} className={`px-4 py-2 rounded-lg text-xs font-semibold ${calendarConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700'}`}>
+                  {calendarConnected ? 'Synced' : 'Enable'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">ML Priority Classifier</p>
+                  <p className="text-xs text-slate-500">Automatically score task urgency using Scikit-learn model profile.</p>
+                </div>
+                <input type="checkbox" checked={mlAutoPriority} onChange={() => setMlAutoPriority(!mlAutoPriority)} className="w-4 h-4 accent-purple-600" />
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Reset Demo Data</p>
+                  <p className="text-xs text-slate-500">Restore sample emails, conflicts, and tasks.</p>
+                </div>
+                <button onClick={resetDemoData} className="px-4 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1.5">
+                  <Icon name="RefreshCw" className="w-3.5 h-3.5" /> Reset Data
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">Python Flask Backend (<code className="text-purple-600">app.py</code>)</h3>
+                  <button onClick={() => copyText('py', FLASK_APP_PY)} className="text-xs px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 flex items-center gap-1.5">
+                    <Icon name={copiedKey === 'py' ? 'Check' : 'Copy'} className="w-3.5 h-3.5" /> Copy Code
+                  </button>
+                </div>
+                <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs overflow-x-auto leading-relaxed custom-scrollbar">{FLASK_APP_PY}</pre>
+              </div>
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">Environment Variables (<code className="text-purple-600">.env.example</code>)</h3>
+                  <button onClick={() => copyText('env', ENV_EXAMPLE)} className="text-xs px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 flex items-center gap-1.5">
+                    <Icon name={copiedKey === 'env' ? 'Check' : 'Copy'} className="w-3.5 h-3.5" /> Copy .env
+                  </button>
+                </div>
+                <pre className="p-4 rounded-xl bg-slate-900 text-emerald-300 text-xs overflow-x-auto leading-relaxed custom-scrollbar">{ENV_EXAMPLE}</pre>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+
+      const renderPage = () => {
+        switch (activeTab) {
+          case 'dashboard': return renderDashboard();
+          case 'inbox': return renderInbox();
+          case 'analyzer': return renderAnalyzer();
+          case 'tasks': return renderTasks();
+          case 'calendar': return renderCalendar();
+          case 'dependencies': return renderDependencies();
+          case 'actionplan': return renderActionPlan();
+          case 'analytics': return renderAnalytics();
+          case 'settings': return renderSettings();
+          default: return renderDashboard();
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+          {sidebarOpen && <div className="fixed inset-0 bg-slate-900/40 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+
+          <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+            <div className="p-5 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center text-white shadow-md">
+                  <Icon name="Zap" className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-lg font-bold tracking-tight text-slate-900">LifeSync</span>
+                  <span className="block text-[10px] text-purple-600 font-semibold uppercase tracking-wider -mt-1">Action Intelligence</span>
+                </div>
+              </div>
+              <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400"><Icon name="X" className="w-5 h-5" /></button>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1 custom-scrollbar">
+              {NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition ${active ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  >
+                    <Icon name={item.icon} className={`w-4 h-4 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="p-3 border-t border-slate-100 space-y-2">
+              <button
+                onClick={() => {
+                  setIsLiveMode(!isLiveMode);
+                  showToast(!isLiveMode ? 'Live Mode (My Gmail) enabled' : 'Demo Mode enabled');
+                }}
+                className={`w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-between border transition ${isLiveMode ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-slate-50 border-slate-200 text-slate-600'}`}
+              >
+                <span>{isLiveMode ? 'Live Mode (My Gmail)' : 'Demo Mode'}</span>
+                <span className={`w-2 h-2 rounded-full ${isLiveMode ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+              </button>
+              <button onClick={() => setIsAuthenticated(false)} className="w-full py-2 px-3 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 flex items-center gap-2.5">
+                <Icon name="LogOut" className="w-4 h-4 text-slate-400" /> View Login Screen
+              </button>
+            </div>
+          </aside>
+
+          <div className="flex-1 flex flex-col min-w-0">
+            <header className="sticky top-0 z-30 h-16 bg-white/90 backdrop-blur border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg bg-slate-100 text-slate-700"><Icon name="Menu" className="w-5 h-5" /></button>
+                <span className="text-sm font-semibold text-slate-700 hidden sm:inline">AI-Powered Personal Action Intelligence System</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button onClick={() => setShowOAuthModal(true)} className="text-xs px-3 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-medium hidden sm:inline hover:bg-purple-100 transition">
+                  {isLiveMode ? 'Live Mode • Gmail API' : 'Demo Mode • localStorage Active'}
+                </button>
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-purple-600 text-white text-xs font-bold flex items-center justify-center">A</div>
+              </div>
+            </header>
+
+            <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto">
+              {renderPage()}
+            </main>
+          </div>
+
+          {/* Modal 1: Connect Gmail (OAuth 2.0 Setup) */}
+          {showOAuthModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Icon name="ShieldCheck" className="w-5 h-5 text-blue-600" /> Connect Gmail (OAuth 2.0)</h3>
+                  <button onClick={() => setShowOAuthModal(false)} className="text-slate-400 hover:text-slate-600"><Icon name="X" className="w-5 h-5" /></button>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  LifeSync uses Google OAuth 2.0 with the strict read-only scope below to extract deadlines and commitments without ever sending or modifying emails automatically.
+                </p>
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-[11px] font-mono text-blue-800 break-all">
+                  https://www.googleapis.com/auth/gmail.readonly
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Flask Backend API URL</label>
+                  <input value={backendUrl} onChange={(e) => setBackendUrl(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm" placeholder="http://localhost:5000" />
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Status: {gmailConnected ? 'Connected' : 'Not Connected'}</span>
+                  <span>Last Sync: {lastSyncedAt}</span>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button onClick={() => setShowOAuthModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button>
+                  <button
+                    onClick={() => {
+                      setGmailConnected(true);
+                      setIsLiveMode(true);
+                      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+                      setShowOAuthModal(false);
+                      showToast('Gmail OAuth 2.0 connected (Read-only mode active).');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-xs font-semibold"
+                  >
+                    Authorize & Sync Now
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal 2: Analyze Custom Email Form */}
+          {showCustomEmailModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+              <form onSubmit={handleRunCustomEmailAnalysis} className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Icon name="Sparkles" className="w-5 h-5 text-purple-600" /> Analyze Custom Email</h3>
+                  <button type="button" onClick={() => setShowCustomEmailModal(false)} className="text-slate-400 hover:text-slate-600"><Icon name="X" className="w-5 h-5" /></button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">Sender Name / Email</label>
+                    <input value={customSender} onChange={(e) => setCustomSender(e.target.value)} placeholder="prof@university.edu" className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">Date Received</label>
+                    <input type="date" value={customDate} onChange={(e) => setCustomDate(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600">Subject Line</label>
+                  <input value={customSubject} onChange={(e) => setCustomSubject(e.target.value)} required placeholder="e.g., Project report due by Friday & review next week" className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600">Full Email Body</label>
+                  <textarea value={customBody} onChange={(e) => setCustomBody(e.target.value)} required rows={6} placeholder="Paste the full email text here..." className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setShowCustomEmailModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button>
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-xs font-semibold flex items-center gap-1.5">
+                    <Icon name="Sparkles" className="w-3.5 h-3.5" /> Analyze with AI
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Modal 3: Manual Confirmation Before Adding Extracted Tasks */}
+          {pendingConfirm && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-slate-900">Confirm Extracted Actions</h3>
+                  <button onClick={() => setPendingConfirm(null)} className="text-slate-400 hover:text-slate-600"><Icon name="X" className="w-5 h-5" /></button>
+                </div>
+                <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">{pendingConfirm.email.summary}</p>
+
+                {pendingConfirm.collisionsFound.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Deadline collision detected on <strong>{pendingConfirm.collisionsFound.join(', ')}</strong> with existing tasks.</span>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700 uppercase">Explicit Commitments ({pendingConfirm.email.extractedCommitments.length})</p>
+                  {pendingConfirm.email.extractedCommitments.length === 0 ? (
+                    <p className="text-xs text-slate-400">None detected.</p>
+                  ) : (
+                    pendingConfirm.email.extractedCommitments.map((c, idx) => (
+                      <label key={idx} className="p-2.5 rounded-lg bg-blue-50 border border-blue-100 text-xs flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(confirmCheckedCommitments[idx])}
+                            onChange={() => setConfirmCheckedCommitments((p) => ({ ...p, [idx]: !p[idx] }))}
+                            className="accent-blue-600"
+                          />
+                          <span className="font-semibold text-slate-800">{c.action}</span>
+                        </span>
+                        <span className="text-blue-700 font-medium">{c.deadline}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+
+                {pendingConfirm.email.hiddenDeadlines.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-purple-700 uppercase">Hidden Deadlines — Confirm Dates</p>
+                    {pendingConfirm.email.hiddenDeadlines.map((h, idx) => (
+                      <div key={idx} className="p-2.5 rounded-lg bg-purple-50 border border-purple-100 text-xs space-y-1.5">
+                        <label className="flex items-center gap-2 font-semibold text-purple-950 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(confirmCheckedHidden[idx])}
+                            onChange={() => setConfirmCheckedHidden((p) => ({ ...p, [idx]: !p[idx] }))}
+                            className="accent-purple-600"
+                          />
+                          {h.action}
+                        </label>
+                        <p className="text-purple-700">Phrase: "{h.phrase}" — Choose exact deadline:</p>
+                        <input
+                          type="date"
+                          value={confirmHiddenDates[idx] || '2026-12-29'}
+                          onChange={(e) => setConfirmHiddenDates((p) => ({ ...p, [idx]: e.target.value }))}
+                          className="px-2 py-1 rounded border border-purple-200 bg-white text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button onClick={() => handleConfirmCustomEmail(false)} className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Save Email Only</button>
+                  <button onClick={() => handleConfirmCustomEmail(true)} className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-xs font-semibold">Approve & Add Tasks</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Toast Notification */}
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl flex items-center gap-2">
+              <Icon name="CheckCircle2" className="w-4 h-4 text-emerald-400" /> {toast}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
